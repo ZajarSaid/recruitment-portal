@@ -3,6 +3,11 @@ export const vacancySections = [
   { href: "/recruiter/jobs/new", label: "Create vacancy" },
 ];
 
+export const recruiterSections = [
+  { href: "/recruiter", label: "Overview" },
+  ...vacancySections,
+];
+
 export const adminSections = [
   { href: "/admin", label: "Overview" },
   ...vacancySections,

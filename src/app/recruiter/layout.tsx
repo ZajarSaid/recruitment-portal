@@ -1,6 +1,6 @@
 import { StaffWorkspace } from "@/components/staff-workspace";
 import { getCurrentUser } from "@/lib/dal";
-import { adminSections, vacancySections } from "@/lib/staff-navigation";
+import { adminSections, recruiterSections } from "@/lib/staff-navigation";
 
 export default async function RecruiterLayout({
   children,
@@ -11,7 +11,7 @@ export default async function RecruiterLayout({
   return (
     <StaffWorkspace
       title={admin ? "Administrator workspace" : "Recruiter workspace"}
-      sections={admin ? adminSections : vacancySections}
+      sections={admin ? adminSections : recruiterSections}
     >
       {children}
     </StaffWorkspace>

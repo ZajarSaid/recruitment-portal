@@ -98,7 +98,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           <Card>
             <h2 className={headingClass}>Workspace</h2>
             <p className={`mt-2 ${mutedClass}`}>{role} workspace</p>
-            <Link href={user.role === "ADMIN" ? "/admin" : "/recruiter/jobs"} className={`mt-4 ${actionClass}`}>
+            <Link href={user.role === "ADMIN" ? "/admin" : "/recruiter"} className={`mt-4 ${actionClass}`}>
               Open workspace
             </Link>
           </Card>
