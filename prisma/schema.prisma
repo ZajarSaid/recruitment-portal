@@ -66,6 +66,8 @@ model User {
   passwordHash String
   role         Role     @default(CANDIDATE)
   isActive     Boolean  @default(true)
+  deletedAt    DateTime?
+  accessVersion Int     @default(0)
   activationTokenHash String? @unique @db.Char(64)
   activationExpiresAt DateTime?
   createdAt    DateTime @default(now())
@@ -82,9 +84,35 @@ model User {
   adminSignInChallenge AdminSignInChallenge?
   sessions            UserSession[]
   profile             CandidateProfile?
+  accountEventsMade   UserAccountEvent[] @relation("AccountEventActor")
+  accountEventsReceived UserAccountEvent[] @relation("AccountEventSubject")
 
   @@index([role])
   @@index([isActive])
+}
+
+enum UserAccountEventType {
+  CREATED
+  DEACTIVATED
+  REACTIVATED
+  DELETED
+  ROLE_CHANGED
+}
+
+model UserAccountEvent {
+  id           String               @id @default(cuid())
+  actorId      String
+  subjectId    String
+  type         UserAccountEventType
+  previousRole Role?
+  newRole      Role?
+  createdAt    DateTime             @default(now())
+
+  actor   User @relation("AccountEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  subject User @relation("AccountEventSubject", fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([subjectId, createdAt])
 }
 
 // The candidate's once-only master record: personal details, education,
@@ -116,7 +144,7 @@ model CandidateProfile {
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
-  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Restrict, map: "CandidateProfile_userId_restrict_fkey")
   documents CandidateDocument[]
   education CandidateEducation[]
   employment CandidateEmployment[]
@@ -268,7 +296,7 @@ model Application {
   photoUrl       String? @db.VarChar(512)
   photoPublicId  String? @db.VarChar(255)
 
-  candidate  User                        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidate  User                        @relation(fields: [candidateId], references: [id], onDelete: Restrict, map: "Application_candidateId_restrict_fkey")
   job        Job                         @relation(fields: [jobId], references: [id], onDelete: Cascade)
   evaluation ApplicationEvaluation?
   history    ApplicationStatusHistory[]
@@ -291,7 +319,7 @@ model ApplicationEvaluation {
   evaluatedAt                  DateTime @default(now())
 
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  evaluatedBy User?       @relation(fields: [evaluatedById], references: [id], onDelete: SetNull)
+  evaluatedBy User?       @relation(fields: [evaluatedById], references: [id], onDelete: Restrict, map: "ApplicationEvaluation_evaluatedById_restrict_fkey")
 
   @@index([evaluatedById])
 }
@@ -385,7 +413,7 @@ model ApplicationDocument {
   updatedAt        DateTime             @updatedAt
 
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  reviewedBy  User?       @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedBy  User?       @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict, map: "ApplicationDocument_reviewedById_restrict_fkey")
 
   @@index([applicationId])
   @@index([documentKey])

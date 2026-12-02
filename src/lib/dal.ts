@@ -39,13 +39,15 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       email: true,
       role: true,
       isActive: true,
+      deletedAt: true,
       activationTokenHash: true,
       createdAt: true,
     },
   }));
 
-  if (!user || !user.isActive) return null;
-  const { activationTokenHash, ...currentUser } = user;
+  if (!user?.isActive || user.role !== session.role) return null;
+  const { activationTokenHash, deletedAt, ...currentUser } = user;
+  if (deletedAt) return null;
   if (user.role === "CANDIDATE" && activationTokenHash) return null;
   if (user.role === "ADMIN" &&
     (session.role !== "ADMIN" || !session.adminVerified || !isAdminHost((await headers()).get("host")))) {

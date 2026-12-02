@@ -65,13 +65,17 @@ async function requestCode(data: FormData): Promise<ActionState> {
 
   const user = await readForSignIn(() => prisma.user.findUnique({
     where: { email },
-    select: { id: true, email: true, passwordHash: true, role: true, isActive: true, updatedAt: true },
+    select: {
+      id: true, email: true, passwordHash: true, role: true,
+      isActive: true, deletedAt: true, accessVersion: true, updatedAt: true,
+    },
   }));
   if (
     !user ||
     !(await verifyPassword(password, user.passwordHash)) ||
     user.role !== "ADMIN" ||
-    !user.isActive
+    !user.isActive ||
+    user.deletedAt
   ) {
     return { message: "Invalid email or password." };
   }
@@ -86,11 +90,20 @@ async function requestCode(data: FormData): Promise<ActionState> {
     attempts: 0,
     accountVersion: user.updatedAt,
   };
-  await prisma.adminSignInChallenge.upsert({
-    where: { userId: user.id },
-    create: { userId: user.id, ...challenge },
-    update: challenge,
+  const issued = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
+    const current = await tx.user.findUnique({ where: { id: user.id } });
+    if (!current?.isActive || current.deletedAt || current.role !== "ADMIN"
+      || current.accessVersion !== user.accessVersion
+      || current.updatedAt.getTime() !== user.updatedAt.getTime()) return false;
+    await tx.adminSignInChallenge.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, ...challenge },
+      update: challenge,
+    });
+    return true;
   });
+  if (!issued) return { message: "Invalid email or password." };
 
   if (!(await sendAdminSignInCode(user.email, code)).delivered) {
     await prisma.adminSignInChallenge.deleteMany({ where: { id } });
@@ -147,6 +160,7 @@ async function verifyCode(data: FormData): Promise<ActionState | string> {
     user: {
       role: "ADMIN" as const,
       isActive: true,
+      deletedAt: null,
       updatedAt: challenge.accountVersion,
     },
   };

@@ -112,6 +112,7 @@ export async function activateCandidateAction(formData: FormData): Promise<void>
     where: {
       role: "CANDIDATE",
       isActive: true,
+      deletedAt: null,
       activationTokenHash: hashToken(token),
       activationExpiresAt: { gt: new Date() },
     },
@@ -160,7 +161,7 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
     return { message: "Invalid email or password." };
   }
 
-  if (!user.isActive) {
+  if (!user.isActive || user.deletedAt) {
     return { message: "This account has been deactivated." };
   }
 
@@ -175,6 +176,7 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
         id: user.id,
         role: "CANDIDATE",
         isActive: true,
+        deletedAt: null,
         activationTokenHash: user.activationTokenHash,
         activationExpiresAt: {
           lte: new Date(Date.now() + ACTIVATION_TTL_MS - ACTIVATION_RESEND_DELAY_MS),
@@ -199,7 +201,14 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
     ? null
     : safeNextPath(formValue(formData, "next"));
 
-  await createSession({ userId: user.id, role: user.role });
+  const created = await createSession({ userId: user.id, role: user.role }, async (tx) => {
+    const current = await tx.user.findUnique({
+      where: { id: user.id },
+      select: { accessVersion: true, passwordHash: true },
+    });
+    return current?.accessVersion === user.accessVersion && current.passwordHash === user.passwordHash;
+  });
+  if (created === "rejected") return { message: "Sign-in could not be completed. Please try again." };
   await flashFeedback("signed-in");
   return nextPath ?? roleHome(user.role);
 }
@@ -233,22 +242,32 @@ export async function forgotPasswordAction(
 
   let resetLink: string | undefined;
 
-  if (user?.isActive) {
+  if (user?.isActive && !user.deletedAt) {
     const rawToken = randomBytes(32).toString("hex");
-    await prisma.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: hashToken(rawToken),
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-      },
+    const issued = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
+      const current = await tx.user.findUnique({ where: { id: user.id } });
+      if (!current?.isActive || current.deletedAt || current.accessVersion !== user.accessVersion) {
+        return false;
+      }
+      await tx.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+      return true;
     });
 
-    const url = new URL("/reset-password", env.appUrl);
-    url.searchParams.set("token", rawToken);
-    if (env.resendApiKey) {
-      schedulePasswordResetEmail(user.email, url.toString());
-    } else if (!env.isProduction) {
-      resetLink = url.toString();
+    if (issued) {
+      const url = new URL("/reset-password", env.appUrl);
+      url.searchParams.set("token", rawToken);
+      if (env.resendApiKey) {
+        schedulePasswordResetEmail(user.email, url.toString());
+      } else if (!env.isProduction) {
+        resetLink = url.toString();
+      }
     }
   }
 
@@ -289,6 +308,9 @@ export async function resetPasswordAction(
   const passwordHash = await hashPassword(password);
 
   const reset = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${record.userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({ where: { id: record.userId } });
+    if (!user?.isActive || user.deletedAt) return false;
     const claimed = await tx.passwordResetToken.updateMany({
       where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },

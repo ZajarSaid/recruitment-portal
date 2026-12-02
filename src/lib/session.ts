@@ -35,7 +35,7 @@ export async function getSession({ touch = true } = {}): Promise<SessionPayload 
     userId: payload.userId,
     expiresAt: { gt: now },
     lastSeenAt: { gt: new Date(now.getTime() - idleSeconds * 1000) },
-    user: { isActive: true, role: payload.role },
+    user: { isActive: true, deletedAt: null, role: payload.role },
   };
   if (touch) {
     const active = await prisma.userSession.updateMany({
@@ -64,6 +64,14 @@ export async function createSession(
   const result = await prisma.$transaction(async (tx) => {
     // Serialize sign-ins for this account so only the latest committed session survives.
     await tx.$queryRaw`SELECT id FROM User WHERE id = ${payload.userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: payload.userId },
+      select: { isActive: true, deletedAt: true, role: true, activationTokenHash: true },
+    });
+    if (!user?.isActive || user.deletedAt || user.role !== payload.role
+      || (user.role === "CANDIDATE" && user.activationTokenHash)) {
+      return { status: "rejected" } as const;
+    }
     if (claim && !(await claim(tx))) return { status: "rejected" } as const;
 
     const now = new Date();

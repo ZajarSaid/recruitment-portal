@@ -3,20 +3,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assignRecruiterAction,
   createStaffAction,
+  deleteUserAccountAction,
   setUserActiveAction,
   updateUserRoleAction,
 } from "@/lib/actions/admin";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/dal";
 import { resetRateLimits } from "@/lib/rate-limit";
+import { loginAction, resetPasswordAction } from "@/lib/actions/auth";
+import { createHash } from "node:crypto";
+import { createSession, getSession } from "@/lib/session";
+import { SESSION_COOKIE_NAME } from "@/lib/session-core";
 import {
   createTestJob,
+  createTestApplication,
+  createTestProfile,
   createTestUser,
   formData,
   toCurrentUser,
   uniqueEmail,
 } from "../harness/fixtures";
-import { resetCookies } from "../harness/cookies";
+import { getCookie, resetCookies, setCookie } from "../harness/cookies";
 
 vi.mock("@/lib/dal", () => ({ getCurrentUser: vi.fn() }));
 
@@ -39,6 +46,96 @@ beforeEach(() => {
   currentUser.mockReset();
 });
 
+it("retains history and revokes credentials across deactivation, reactivation and deletion", async () => {
+  const admin = await createTestUser({ role: "ADMIN" });
+  const recruiter = await createTestUser({ role: "RECRUITER" });
+  const candidate = await createTestUser();
+  const profile = await createTestProfile({ userId: candidate.id });
+  const job = await createTestJob({ createdById: admin.id, recruiterId: recruiter.id });
+  const application = await createTestApplication({ candidateId: candidate.id, jobId: job.id });
+  const history = await prisma.applicationStatusHistory.create({
+    data: { actorId: recruiter.id, applicationId: application.id, toStatus: "UNDER_REVIEW" },
+  });
+  await createSession({ userId: recruiter.id, role: recruiter.role });
+  const previousCookie = getCookie(SESSION_COOKIE_NAME)!;
+  const resetToken = "a".repeat(64);
+  await prisma.passwordResetToken.create({
+    data: {
+      userId: recruiter.id,
+      tokenHash: createHash("sha256").update(resetToken).digest("hex"),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+
+  const fields = { userId: recruiter.id };
+  const credentials = formData({ email: recruiter.email, password: recruiter.plainPassword });
+  signIn(candidate);
+  expect(await deleteUserAccountAction(undefined, formData(fields))).toMatchObject({
+    message: "You are not authorized to perform this action.",
+  });
+  signIn(admin);
+  expect(await setUserActiveAction(undefined, formData({ ...fields, isActive: "false" })))
+    .toMatchObject({ ok: true });
+  expect(await loginAction(undefined, credentials)).toMatchObject({
+    message: "This account has been deactivated.",
+  });
+  expect(await getSession()).toBeNull();
+  expect(await prisma.applicationStatusHistory.findUnique({ where: { id: history.id } }))
+    .toEqual(history);
+
+  expect(await setUserActiveAction(undefined, formData({ ...fields, isActive: "true" })))
+    .toMatchObject({ ok: true });
+  setCookie(SESSION_COOKIE_NAME, previousCookie);
+  expect(await getSession()).toBeNull();
+  expect(await resetPasswordAction(undefined, formData({
+    token: resetToken,
+    password: "NewPassword123!",
+    confirmPassword: "NewPassword123!",
+  }))).toMatchObject({ errors: { token: expect.any(Array) } });
+  await expect(loginAction(undefined, credentials)).rejects.toThrow("NEXT_REDIRECT:");
+  expect(await getSession()).toMatchObject({ userId: recruiter.id });
+
+  expect(await deleteUserAccountAction(undefined, formData(fields))).toMatchObject({ ok: true });
+  expect(await getSession()).toBeNull();
+  expect(await loginAction(undefined, credentials)).toMatchObject({
+    message: "This account has been deactivated.",
+  });
+  expect(await setUserActiveAction(undefined, formData({ ...fields, isActive: "true" })))
+    .toMatchObject({ message: "This account has been deleted." });
+  expect(await prisma.job.findUnique({ where: { id: job.id } }))
+    .toMatchObject({ recruiterId: recruiter.id });
+  expect(await prisma.applicationStatusHistory.findUnique({ where: { id: history.id } }))
+    .toEqual(history);
+  expect(await prisma.userAccountEvent.findMany({ where: { subjectId: recruiter.id } }))
+    .toEqual(expect.arrayContaining(["DEACTIVATED", "REACTIVATED", "DELETED"].map((type) =>
+      expect.objectContaining({ type, actorId: admin.id }),
+    )));
+
+  expect(await deleteUserAccountAction(undefined, formData({ userId: candidate.id })))
+    .toMatchObject({ ok: true });
+  expect(await prisma.candidateProfile.findUnique({ where: { id: profile.id } }))
+    .toEqual(profile);
+  expect(await prisma.application.findUnique({ where: { id: application.id } }))
+    .toEqual(application);
+});
+
+it("allows only one of two administrators to remove the other's access concurrently", async () => {
+  const first = await createTestUser({ role: "ADMIN" });
+  const second = await createTestUser({ role: "ADMIN" });
+  currentUser.mockResolvedValueOnce(toCurrentUser(first))
+    .mockResolvedValueOnce(toCurrentUser(second));
+
+  const results = await Promise.all([
+    setUserActiveAction(undefined, formData({ userId: second.id, isActive: "false" })),
+    updateUserRoleAction(undefined, formData({ userId: first.id, role: "RECRUITER" })),
+  ]);
+
+  expect(results.filter((result) => result?.ok)).toHaveLength(1);
+  expect(await prisma.user.count({
+    where: { id: { in: [first.id, second.id] }, role: "ADMIN", isActive: true },
+  })).toBe(1);
+});
+
 it("lets administrators create staff accounts only", async () => {
   const recruiter = await createTestUser({ role: "RECRUITER" });
   const admin = await createTestUser({ role: "ADMIN" });
@@ -53,6 +150,8 @@ it("lets administrators create staff accounts only", async () => {
     const created = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(created.role).toBe(role);
     expect(created.passwordHash).not.toBe(fields.password);
+    expect(await prisma.userAccountEvent.findFirst({ where: { subjectId: created.id } }))
+      .toMatchObject({ actorId: admin.id, type: "CREATED", newRole: role });
   }
 });
 
