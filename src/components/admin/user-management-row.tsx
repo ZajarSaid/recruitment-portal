@@ -36,6 +36,7 @@ export function UserManagementRow({
     role: AppRole;
     isActive: boolean;
     isDeleted: boolean;
+    verificationPending: boolean;
     assignedVacancies: number;
     createdAtLabel: string;
   };
@@ -45,7 +46,10 @@ export function UserManagementRow({
   const [, activeAction, activePending] = useActionState(setActive, undefined);
   const [, deleteAction, deletePending] = useActionState(deleteAccount, undefined);
   const pending = rolePending || activePending || deletePending;
-  const status = user.isDeleted ? "Deleted" : user.isActive ? "Active" : "Deactivated";
+  const status = user.isDeleted ? "Deleted"
+    : !user.isActive ? "Deactivated"
+    : user.verificationPending ? "Pending email verification"
+    : "Active";
   const actionLabel = user.isActive ? "Deactivate" : "Reactivate";
 
   return (
@@ -67,8 +71,10 @@ export function UserManagementRow({
             {ROLE_LABELS[user.role]} · Joined {user.createdAtLabel} ·{" "}
             <span
               className={
-                user.isActive && !user.isDeleted
+                status === "Active"
                   ? "text-emerald-600 dark:text-emerald-400"
+                  : status === "Pending email verification"
+                    ? "text-amber-700 dark:text-amber-400"
                   : "text-red-600 dark:text-red-400"
               }
             >

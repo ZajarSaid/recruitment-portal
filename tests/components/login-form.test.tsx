@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loginAction } from "@/lib/actions/auth";
+import { ResendActivationForm } from "@/components/auth/resend-activation-form";
 import { LoginForm } from "@/components/auth/login-form";
 import { ToastViewport } from "@/components/action-feedback";
 
@@ -39,7 +40,7 @@ describe("LoginForm", () => {
     expect(screen.getByLabelText("Password")).toBeDefined();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Forgot password?" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Resend activation email" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Resend activation email" }).getAttribute("href")).toBe("/check-email#resend");
   });
 
   it("forwards the next path as a hidden field so the return journey works", () => {
@@ -106,5 +107,21 @@ describe("LoginForm", () => {
     await screen.findByRole("alert");
     expect(email.value).toBe("candidate@example.com");
     expect(password.value).toBe("");
+  });
+});
+
+describe("ResendActivationForm", () => {
+  it("sends credentials and the resend intent through the existing login action", async () => {
+    loginActionMock.mockResolvedValue({ ok: true, message: "A new activation link has been sent." });
+    render(<ResendActivationForm />);
+    const email = screen.getByLabelText<HTMLInputElement>("Email");
+    fireEvent.change(email, { target: { value: "candidate@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Password123" } });
+    fireEvent.submit(email.form!);
+    await screen.findByText("A new activation link has been sent.");
+    const data = loginActionMock.mock.calls[0][1];
+    expect(data.get("intent")).toBe("resend-activation");
+    expect(data.get("email")).toBe("candidate@example.com");
+    expect(data.get("password")).toBe("Password123");
   });
 });

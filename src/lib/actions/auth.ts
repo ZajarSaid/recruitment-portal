@@ -1,6 +1,7 @@
 "use server";
 
 import { createHash, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
@@ -11,6 +12,8 @@ import {
   toFieldErrors,
   type ActionState,
 } from "@/lib/definitions";
+import { candidateRequestAllowed } from "@/lib/candidate-rate-limit";
+import { candidateVerificationPending } from "@/lib/candidate-verification";
 import { prisma } from "@/lib/db";
 import { sendCandidateActivationEmail } from "@/lib/email/candidate-activation-email";
 import { schedulePasswordResetEmail } from "@/lib/email/password-reset-email";
@@ -35,8 +38,12 @@ const ACTIVATION_TTL_MS = 24 * 60 * 60 * 1000;
 const ACTIVATION_RESEND_DELAY_MS = 60_000;
 
 function issueActivationLink() {
+  const origin = new URL(env.appUrl);
+  if (env.isProduction && (origin.protocol !== "https:" || origin.username || origin.password)) {
+    throw new Error("APP_URL must be an HTTPS origin for candidate activation.");
+  }
   const token = randomBytes(32).toString("hex");
-  const url = new URL("/activate-account", env.appUrl);
+  const url = new URL("/activate-account", origin.origin);
   url.searchParams.set("token", token);
   return {
     url: url.toString(),
@@ -74,17 +81,12 @@ export async function registerAction(
 
   // Registration is always a Candidate account. The role is never read from
   // client input, so users cannot self-assign privileged roles.
-  const limit = rateLimit(`register:${email}`, 5, 60_000);
-  if (!limit.ok) {
+  if (!(await candidateRequestAllowed("register", email, 5))) {
     return { message: "Too many attempts. Please try again shortly." };
   }
 
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    return {
-      errors: { email: ["An account with this email already exists."] },
-    };
-  }
+  if (existing) redirect("/check-email");
 
   const activation = issueActivationLink();
   try {
@@ -92,34 +94,68 @@ export async function registerAction(
     await prisma.user.create({
       data: { name, email, passwordHash, role: "CANDIDATE", ...activation.data },
     });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string })?.code === "P2002") redirect("/check-email");
     return { message: "Could not create your account. Please try again." };
   }
 
-  const { delivered } = await sendCandidateActivationEmail(email, activation.url);
-  await flashFeedback(delivered ? "activation-sent" : "activation-delivery-failed");
-  redirect(delivered ? "/login?activation=sent" : "/login?activation=delivery-failed");
+  await sendCandidateActivationEmail(email, activation.url);
+  redirect("/check-email");
 }
 
 export async function activateCandidateAction(formData: FormData): Promise<void> {
   const token = formValue(formData, "token");
-  if (!/^[0-9a-f]{64}$/.test(token)) {
-    await flashFeedback("activation-invalid");
-    redirect("/login?activation=invalid");
+  if (!/^[0-9a-f]{64}$/.test(token)) redirect("/activate-account/invalid");
+
+  const activationTokenHash = hashToken(token);
+  if (!(await candidateRequestAllowed("confirm", activationTokenHash, 10))) {
+    redirect("/activate-account/invalid");
   }
 
+  const where = {
+    role: "CANDIDATE" as const,
+    isActive: true,
+    deletedAt: null,
+    emailVerifiedAt: null,
+    activationTokenHash,
+  };
+  const user = await prisma.user.findFirst({
+    where,
+    select: { id: true, passwordHash: true, activationExpiresAt: true, accessVersion: true },
+  });
+  if (!user?.activationExpiresAt) redirect("/activate-account/invalid");
+  if (user.activationExpiresAt <= new Date()) redirect("/activate-account/expired");
+
+  const password = formValue(formData, "password");
+  if (!password || password.length > 128 || !(await verifyPassword(password, user.passwordHash))) {
+    await flashFeedback("activation-password-invalid");
+    redirect(`/activate-account?token=${token}`);
+  }
+
+  const now = new Date();
   const activated = await prisma.user.updateMany({
     where: {
-      role: "CANDIDATE",
-      isActive: true,
-      deletedAt: null,
-      activationTokenHash: hashToken(token),
-      activationExpiresAt: { gt: new Date() },
+      ...where,
+      id: user.id,
+      passwordHash: user.passwordHash,
+      accessVersion: user.accessVersion,
+      activationExpiresAt: { gt: now },
     },
-    data: { activationTokenHash: null, activationExpiresAt: null },
+    data: { emailVerifiedAt: now, activationTokenHash: null, activationExpiresAt: null },
   });
-  await flashFeedback(activated.count ? "activation-confirmed" : "activation-invalid");
-  redirect(activated.count ? "/login?activation=confirmed" : "/login?activation=invalid");
+  if (!activated.count) {
+    const current = await prisma.user.findFirst({ where, select: { activationExpiresAt: true } });
+    redirect(current?.activationExpiresAt && current.activationExpiresAt <= new Date()
+      ? "/activate-account/expired" : "/activate-account/invalid");
+  }
+  (await cookies()).set("candidate_activation_success", "1", {
+    httpOnly: true,
+    secure: env.isProduction || env.cookieSecure,
+    sameSite: "lax",
+    path: "/activate-account/success",
+    maxAge: 120,
+  });
+  redirect("/activate-account/success");
 }
 
 export async function loginAction(
@@ -143,6 +179,10 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
 
   const { email, password } = parsed.data;
 
+  const resend = formValue(formData, "intent") === "resend-activation";
+  if (resend && !(await candidateRequestAllowed("resend", email, 5))) {
+    return { message: "Too many requests. Please try again shortly." };
+  }
   const limit = rateLimit(`login:${email}`, 10, 60_000);
   if (!limit.ok) {
     return {
@@ -165,8 +205,8 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
     return { message: "This account has been deactivated." };
   }
 
-  if (user.role === "CANDIDATE" && user.activationTokenHash) {
-    if (formValue(formData, "intent") !== "resend-activation") {
+  if (candidateVerificationPending(user)) {
+    if (!resend) {
       return { message: "Activate your account using the link in your email before signing in." };
     }
 
@@ -177,10 +217,14 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
         role: "CANDIDATE",
         isActive: true,
         deletedAt: null,
+        emailVerifiedAt: null,
         activationTokenHash: user.activationTokenHash,
-        activationExpiresAt: {
-          lte: new Date(Date.now() + ACTIVATION_TTL_MS - ACTIVATION_RESEND_DELAY_MS),
-        },
+        accessVersion: user.accessVersion,
+        passwordHash: user.passwordHash,
+        OR: [
+          { activationExpiresAt: null },
+          { activationExpiresAt: { lte: new Date(Date.now() + ACTIVATION_TTL_MS - ACTIVATION_RESEND_DELAY_MS) } },
+        ],
       },
       data: activation.data,
     });
@@ -193,7 +237,7 @@ async function signIn(formData: FormData): Promise<ActionState | string> {
       : { message: "We could not send the activation email. Please try again in a minute." };
   }
 
-  if (formValue(formData, "intent") === "resend-activation") {
+  if (resend) {
     return { message: "Your account is already active. Select Sign in to continue." };
   }
 
@@ -233,8 +277,7 @@ export async function forgotPasswordAction(
 
   const { email } = parsed.data;
 
-  const limit = rateLimit(`forgot:${email}`, 5, 60_000);
-  if (!limit.ok) {
+  if (!(await candidateRequestAllowed("forgot", email, 5))) {
     return { message: "Too many requests. Please try again shortly." };
   }
 
@@ -316,17 +359,23 @@ export async function resetPasswordAction(
       data: { usedAt: new Date() },
     });
     if (claimed.count === 0) return false;
+    const activation = candidateVerificationPending(user) ? issueActivationLink() : undefined;
     await tx.user.update({
       where: { id: record.userId },
-      data: { passwordHash },
+      data: { passwordHash, ...activation?.data },
     });
     await tx.userSession.deleteMany({ where: { userId: record.userId } });
-    return true;
+    return { email: user.email, activationUrl: activation?.url };
   });
   if (!reset) {
     return { errors: { token: ["This reset link is invalid or has expired."] } };
   }
 
+  if (reset.activationUrl) {
+    const { delivered } = await sendCandidateActivationEmail(reset.email, reset.activationUrl);
+    await flashFeedback(delivered ? "activation-sent" : "activation-delivery-failed");
+    redirect("/check-email");
+  }
   await flashFeedback("password-reset");
   redirect("/login?reset=1");
 }

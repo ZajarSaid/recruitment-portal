@@ -19,6 +19,7 @@ const MIGRATIONS_TABLE = "`_test_migrations`";
 
 /** Tables emptied before each run (child tables first). */
 const TABLES = [
+  "CandidateRateLimit",
   "UserAccountEvent",
   "ApplicationDocument",
   "StagedDocument",

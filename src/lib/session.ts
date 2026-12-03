@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import type { Prisma } from "@/generated/prisma/client";
 
+import { candidateVerificationPending, enforceCandidateVerification } from "./candidate-verification";
 import { prisma } from "./db";
 import { env } from "./env";
 import { isAppRole } from "./roles";
@@ -35,7 +36,17 @@ export async function getSession({ touch = true } = {}): Promise<SessionPayload 
     userId: payload.userId,
     expiresAt: { gt: now },
     lastSeenAt: { gt: new Date(now.getTime() - idleSeconds * 1000) },
-    user: { isActive: true, deletedAt: null, role: payload.role },
+    user: {
+      isActive: true,
+      deletedAt: null,
+      role: payload.role,
+      ...(payload.role === "CANDIDATE" && {
+        OR: [
+          { emailVerifiedAt: { not: null } },
+          ...(!enforceCandidateVerification ? [{ activationTokenHash: null, activationExpiresAt: null }] : []),
+        ],
+      }),
+    },
   };
   if (touch) {
     const active = await prisma.userSession.updateMany({
@@ -66,10 +77,10 @@ export async function createSession(
     await tx.$queryRaw`SELECT id FROM User WHERE id = ${payload.userId} FOR UPDATE`;
     const user = await tx.user.findUnique({
       where: { id: payload.userId },
-      select: { isActive: true, deletedAt: true, role: true, activationTokenHash: true },
+      select: { isActive: true, deletedAt: true, role: true, activationTokenHash: true, activationExpiresAt: true, emailVerifiedAt: true },
     });
     if (!user?.isActive || user.deletedAt || user.role !== payload.role
-      || (user.role === "CANDIDATE" && user.activationTokenHash)) {
+      || candidateVerificationPending(user)) {
       return { status: "rejected" } as const;
     }
     if (claim && !(await claim(tx))) return { status: "rejected" } as const;

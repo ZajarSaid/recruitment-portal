@@ -48,6 +48,7 @@ export function LoginForm({ next }: { next?: string }) {
       </Field>
 
       <div className="flex items-center justify-between text-sm">
+        <Link href="/check-email#resend" className="underline">Resend activation email</Link>
         <Link
           href="/forgot-password"
           className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white"

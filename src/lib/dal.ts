@@ -4,6 +4,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { candidateVerificationPending } from "./candidate-verification";
 import { prisma } from "./db";
 import { ADMIN_SIGN_IN_PATH, isAdminHost } from "./admin-access";
 import { getSession } from "./session";
@@ -41,19 +42,20 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       isActive: true,
       deletedAt: true,
       activationTokenHash: true,
+      activationExpiresAt: true,
+      emailVerifiedAt: true,
       createdAt: true,
     },
   }));
 
   if (!user?.isActive || user.role !== session.role) return null;
-  const { activationTokenHash, deletedAt, ...currentUser } = user;
-  if (deletedAt) return null;
-  if (user.role === "CANDIDATE" && activationTokenHash) return null;
+  if (user.deletedAt || candidateVerificationPending(user)) return null;
   if (user.role === "ADMIN" &&
     (session.role !== "ADMIN" || !session.adminVerified || !isAdminHost((await headers()).get("host")))) {
     return null;
   }
-  return currentUser;
+  const { id, name, email, role, isActive, createdAt } = user;
+  return { id, name, email, role, isActive, createdAt };
 });
 
 /** Requires an authenticated user, otherwise redirects to the login page. */

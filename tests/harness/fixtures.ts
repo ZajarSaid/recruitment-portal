@@ -56,7 +56,7 @@ export async function createTestUser(
   const passwordHash = await hashPassword(password);
 
   const user = await prisma.user.create({
-    data: { name, email, passwordHash, role, isActive },
+    data: { name, email, passwordHash, role, isActive, emailVerifiedAt: role === "CANDIDATE" ? new Date() : null },
   });
 
   return { ...user, plainPassword: password };

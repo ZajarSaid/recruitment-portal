@@ -5,6 +5,8 @@ import { EmptyState, Select } from "@/components/ui";
 import { CreateStaffForm } from "@/components/admin/create-staff-form";
 import { UserManagementRow } from "@/components/admin/user-management-row";
 import { requireRole } from "@/lib/dal";
+import { candidateVerificationPending, enforceCandidateVerification } from "@/lib/candidate-verification";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 
@@ -20,12 +22,20 @@ export default async function AdminUsersPage({
 }) {
   const current = await requireRole("ADMIN");
   const { status } = await searchParams;
+  const pending: Prisma.UserWhereInput = {
+    role: "CANDIDATE",
+    emailVerifiedAt: null,
+    ...(!enforceCandidateVerification && {
+      OR: [{ activationTokenHash: { not: null } }, { activationExpiresAt: { not: null } }],
+    }),
+  };
   const filters = {
-    active: { isActive: true, deletedAt: null },
+    active: { isActive: true, deletedAt: null, NOT: pending },
+    pending: { isActive: true, deletedAt: null, AND: pending },
     inactive: { isActive: false, deletedAt: null },
     deleted: { deletedAt: { not: null } },
   };
-  const filter = status === "active" || status === "inactive" || status === "deleted"
+  const filter = status === "active" || status === "inactive" || status === "deleted" || status === "pending"
     ? status : "all";
 
   const users = await prisma.user.findMany({
@@ -38,6 +48,9 @@ export default async function AdminUsersPage({
       role: true,
       isActive: true,
       deletedAt: true,
+      emailVerifiedAt: true,
+      activationTokenHash: true,
+      activationExpiresAt: true,
       createdAt: true,
       _count: {
         select: { assignedJobs: { where: { status: { not: "CLOSED" }, closesAt: { gte: new Date() } } } },
@@ -57,6 +70,7 @@ export default async function AdminUsersPage({
           role: user.role,
           isActive: user.isActive,
           isDeleted: user.deletedAt !== null,
+          verificationPending: candidateVerificationPending(user),
           assignedVacancies: user._count.assignedJobs,
           createdAtLabel: formatDate(user.createdAt),
         }}
@@ -83,6 +97,7 @@ export default async function AdminUsersPage({
           <Select name="status" defaultValue={filter}>
             <option value="all">All accounts</option>
             <option value="active">Active</option>
+            <option value="pending">Pending email verification</option>
             <option value="inactive">Deactivated</option>
             <option value="deleted">Deleted</option>
           </Select>

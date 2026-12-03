@@ -6,7 +6,9 @@ import {
   logoutAction,
   registerAction,
   forgotPasswordAction,
+  resetPasswordAction,
 } from "@/lib/actions/auth";
+import ActivateAccountPage from "@/app/(auth)/activate-account/page";
 import { prisma } from "@/lib/db";
 import { sendCandidateActivationEmail } from "@/lib/email/candidate-activation-email";
 import { schedulePasswordResetEmail } from "@/lib/email/password-reset-email";
@@ -66,12 +68,13 @@ describe("registration", () => {
 
     const target = await expectRedirect(registerAction(undefined, data));
 
-    expect(target).toBe("/login?activation=sent");
+    expect(target).toBe("/check-email");
 
     const user = await prisma.user.findUnique({ where: { email } });
     expect(user).not.toBeNull();
     expect(user?.role).toBe("CANDIDATE");
     expect(user?.isActive).toBe(true);
+    expect(user?.emailVerifiedAt).toBeNull();
     expect(user?.passwordHash).not.toBe(DEFAULT_TEST_PASSWORD);
 
     expect(getCookie(SESSION_COOKIE_NAME)).toBeUndefined();
@@ -84,12 +87,23 @@ describe("registration", () => {
     expect(user?.activationTokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(user?.activationTokenHash).not.toBe(token);
 
+    await ActivateAccountPage({ params: Promise.resolve({}), searchParams: Promise.resolve({ token }) });
+    expect((await prisma.user.findUnique({ where: { email } }))?.emailVerifiedAt).toBeNull();
+
     const credentials = formData({ email, password: DEFAULT_TEST_PASSWORD });
     expect((await loginAction(undefined, credentials))?.message).toMatch(/activate your account/i);
     expect(getCookie(SESSION_COOKIE_NAME)).toBeUndefined();
-    expect(await expectRedirect(activateCandidateAction(formData({ token })))).toBe("/login?activation=confirmed");
+    expect(await expectRedirect(activateCandidateAction(formData({ token, password: "WrongPassword1" })))).toBe(
+      `/activate-account?token=${token}`,
+    );
+    expect(await expectRedirect(activateCandidateAction(formData({ token, password: DEFAULT_TEST_PASSWORD })))).toBe("/activate-account/success");
+    expect(await prisma.user.findUnique({ where: { email } })).toMatchObject({
+      emailVerifiedAt: expect.any(Date),
+      activationTokenHash: null,
+      activationExpiresAt: null,
+    });
     expect(getCookie(SESSION_COOKIE_NAME)).toBeUndefined();
-    expect(await expectRedirect(activateCandidateAction(formData({ token })))).toBe("/login?activation=invalid");
+    expect(await expectRedirect(activateCandidateAction(formData({ token, password: DEFAULT_TEST_PASSWORD })))).toBe("/activate-account/invalid");
     expect(await expectRedirect(loginAction(undefined, credentials))).toBe("/profile");
     expect(await decryptSession(getCookie(SESSION_COOKIE_NAME))).toEqual({
       userId: user?.id, role: "CANDIDATE",
@@ -110,7 +124,7 @@ describe("registration", () => {
       where: { email },
       data: { activationExpiresAt: new Date(Date.now() - 1000) },
     });
-    expect(await expectRedirect(activateCandidateAction(formData({ token: originalToken })))).toBe("/login?activation=invalid");
+    expect(await expectRedirect(activateCandidateAction(formData({ token: originalToken })))).toBe("/activate-account/expired");
 
     const resend = formData({ email, password: DEFAULT_TEST_PASSWORD, intent: "resend-activation" });
     expect((await loginAction(undefined, resend))?.ok).toBe(true);
@@ -119,7 +133,38 @@ describe("registration", () => {
     expect(token).not.toBe(originalToken);
     expect((await loginAction(undefined, resend))?.ok).toBeUndefined();
     expect(sendCandidateActivationEmail).toHaveBeenCalledTimes(2);
-    expect(await expectRedirect(activateCandidateAction(formData({ token })))).toBe("/login?activation=confirmed");
+    expect(await expectRedirect(activateCandidateAction(formData({ token, password: DEFAULT_TEST_PASSWORD })))).toBe("/activate-account/success");
+  });
+
+  it("rotates the link after mailbox-based password reset and keeps the candidate pending", async () => {
+    const email = uniqueEmail("pending-reset");
+    await expectRedirect(registerAction(undefined, formData({
+      name: "Asha Moyo",
+      email,
+      password: DEFAULT_TEST_PASSWORD,
+      confirmPassword: DEFAULT_TEST_PASSWORD,
+    })));
+    const originalToken = new URL(vi.mocked(sendCandidateActivationEmail).mock.calls[0][1]).searchParams.get("token")!;
+    const sender = vi.mocked(schedulePasswordResetEmail);
+    sender.mockClear();
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    try {
+      await forgotPasswordAction(undefined, formData({ email }));
+      const resetToken = new URL(sender.mock.calls[0][1]).searchParams.get("token")!;
+      const password = "RecoveredPassword1";
+      expect(await expectRedirect(resetPasswordAction(undefined, formData({
+        token: resetToken, password, confirmPassword: password,
+      })))).toBe("/check-email");
+
+      const token = new URL(vi.mocked(sendCandidateActivationEmail).mock.calls[1][1]).searchParams.get("token")!;
+      expect(token).not.toBe(originalToken);
+      expect(await expectRedirect(activateCandidateAction(formData({ token: originalToken, password })))).toBe("/activate-account/invalid");
+      expect((await loginAction(undefined, formData({ email, password })))?.message).toMatch(/activate your account/i);
+      expect(await expectRedirect(activateCandidateAction(formData({ token, password })))).toBe("/activate-account/success");
+    } finally {
+      sender.mockClear();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("never lets a client-supplied role escalate privileges", async () => {
@@ -138,7 +183,7 @@ describe("registration", () => {
     expect(user?.role).toBe("CANDIDATE");
   });
 
-  it("rejects a duplicate email address", async () => {
+  it("responds neutrally to duplicate registration without replacing the account", async () => {
     const email = uniqueEmail("duplicate");
     await prisma.user.create({
       data: {
@@ -149,19 +194,18 @@ describe("registration", () => {
       },
     });
 
-    const state = await registerAction(
-      undefined,
-      formData({
-        name: "Twin Account",
-        email,
-        password: DEFAULT_TEST_PASSWORD,
-        confirmPassword: DEFAULT_TEST_PASSWORD,
-      }),
-    );
+    const target = await expectRedirect(registerAction(undefined, formData({
+      name: "Twin Account",
+      email,
+      password: DEFAULT_TEST_PASSWORD,
+      confirmPassword: DEFAULT_TEST_PASSWORD,
+    })));
 
-    expect(state?.errors?.email).toContain(
-      "An account with this email already exists.",
-    );
+    expect(target).toBe("/check-email");
+    expect(sendCandidateActivationEmail).not.toHaveBeenCalled();
+    expect(await prisma.user.findUnique({ where: { email } })).toMatchObject({
+      name: "Existing User", passwordHash: "irrelevant",
+    });
     expect(getCookie(SESSION_COOKIE_NAME)).toBeUndefined();
   });
 

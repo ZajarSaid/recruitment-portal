@@ -70,6 +70,7 @@ model User {
   accessVersion Int     @default(0)
   activationTokenHash String? @unique @db.Char(64)
   activationExpiresAt DateTime?
+  emailVerifiedAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -419,4 +420,13 @@ model ApplicationDocument {
   @@index([documentKey])
   @@index([reviewedById])
   @@index([reviewStatus])
+}
+
+
+model CandidateRateLimit {
+  key       String   @id @db.Char(64)
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

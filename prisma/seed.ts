@@ -160,7 +160,7 @@ async function upsertSeedUser(seed: SeedUser) {
   }
 
   return prisma.user.create({
-    data: { ...data, email: seed.email },
+    data: { ...data, email: seed.email, emailVerifiedAt: seed.role === "CANDIDATE" ? new Date() : null },
   });
 }
 
