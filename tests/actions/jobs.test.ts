@@ -42,6 +42,7 @@ function jobForm(overrides: Record<string, string> = {}): FormData {
     qualifications:
       "Bachelor's degree in Computer Science and five years of engineering experience.",
     category: "IT",
+    requiredEducationLevel: "BACHELOR",
     opensAt: "2026-01-01",
     closesAt: "2026-03-01",
     ...overrides,

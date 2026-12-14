@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
+import { eligibilityIssue } from "@/lib/eligibility";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { isAcceptingApplications } from "@/lib/jobs";
@@ -46,6 +47,7 @@ export default async function ApplyJobPage({
   }
 
   const { profile, canApply } = await getProfileReadiness(user);
+  if (eligibilityIssue(job, profile)) redirect(`/jobs/${jobId}`);
   if (!profile || !canApply) {
     redirect(`/profile?next=${encodeURIComponent(`/jobs/${jobId}/apply`)}&incomplete=1`);
   }

@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 
 import { Badge, Card } from "@/components/ui";
 import { getCurrentUser } from "@/lib/dal";
+import { eligibilityIssue } from "@/lib/eligibility";
 import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, SALARY_LABEL } from "@/lib/format";
 import { canManageJob, getJobAvailability, getPublicJob } from "@/lib/jobs";
 import { getProfileReadiness } from "@/lib/profile";
 import {
+  EDUCATION_LEVEL_LABELS,
   JOB_CATEGORY_LABELS,
   type JobCategoryValue,
 } from "@/lib/profile-documents";
@@ -59,7 +61,9 @@ export default async function JobDetailPage({ params }: JobPageProps) {
 
   const user = await getCurrentUser();
   const availability = getJobAvailability(job);
-  const info = availabilityInfo[availability];
+  const info = availability === "OPEN" && !job.requiredEducationLevel
+    ? { tone: "amber" as const, label: "Applications paused", note: "The recruiter needs to set the education level." }
+    : availabilityInfo[availability];
 
   const application =
     user?.role === "CANDIDATE"
@@ -71,6 +75,7 @@ export default async function JobDetailPage({ params }: JobPageProps) {
   const readiness = availability === "OPEN" && user?.role === "CANDIDATE" && !application
     ? await getProfileReadiness(user)
     : null;
+  const issue = eligibilityIssue(job, readiness?.profile ?? null);
   const applyPath = `/jobs/${job.id}/apply`;
 
   return (
@@ -88,7 +93,7 @@ export default async function JobDetailPage({ params }: JobPageProps) {
             {job.title}
           </h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            {job.department} · {job.location}
+            {job.requiredEducationLevel ? EDUCATION_LEVEL_LABELS[job.requiredEducationLevel] : "Education level pending"} · {job.department} · {job.location}
           </p>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             Category:{" "}
@@ -161,7 +166,13 @@ export default async function JobDetailPage({ params }: JobPageProps) {
             </div>
           )}
 
-          {readiness?.canApply && (
+          {!application && availability === "OPEN" && issue && readiness && job.requiredEducationLevel && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{issue}</p>
+              <Link href="/profile" className="underline">View profile</Link>
+            </div>
+          )}
+          {!issue && readiness?.canApply && (
               <Link
                 href={applyPath}
                 className="inline-flex rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
@@ -169,7 +180,7 @@ export default async function JobDetailPage({ params }: JobPageProps) {
                 Apply for this job
               </Link>
             )}
-          {readiness && !readiness.canApply && (
+          {!issue && readiness && !readiness.canApply && (
             <div className="space-y-2">
               <p className="text-sm text-zinc-600 dark:text-zinc-300">
                 {readiness.applicationRequirement}
@@ -180,7 +191,7 @@ export default async function JobDetailPage({ params }: JobPageProps) {
             </div>
           )}
 
-          {availability === "OPEN" && !user && (
+          {availability === "OPEN" && job.requiredEducationLevel && !user && (
             <Link
               href={`/login?next=/jobs/${job.id}`}
               className="inline-flex rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"

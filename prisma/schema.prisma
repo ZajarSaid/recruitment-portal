@@ -258,6 +258,7 @@ model Job {
   // Professional field of the vacancy. Used to surface candidates whose
   // profile category matches, and shown to candidates before they apply.
   category       JobCategory @default(GENERAL)
+  requiredEducationLevel EducationLevel?
   opensAt        DateTime
   closesAt       DateTime
   status         JobStatus   @default(DRAFT)

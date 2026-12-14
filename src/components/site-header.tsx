@@ -1,3 +1,4 @@
+import { GuestLinks } from "./guest-links";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -75,17 +76,7 @@ export async function SiteHeader() {
                 <LogoutButton className={`${navLinkClass} border border-zinc-300 px-3 dark:border-zinc-700`} />
               </>
             ) : (
-              <>
-                <Link href="/login" className={navLinkClass}>
-                  Log in
-                </Link>
-                <Link
-                  href="/register"
-                  className="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-3 font-medium text-white transition-colors hover:bg-indigo-800 dark:bg-indigo-400 dark:text-indigo-950 dark:hover:bg-indigo-300"
-                >
-                  Register
-                </Link>
-              </>
+              <GuestLinks navLinkClass={navLinkClass} />
             )}
           </div>
         </div>

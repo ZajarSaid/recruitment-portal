@@ -1,3 +1,4 @@
+import { EDUCATION_LEVELS } from "./profile-documents";
 import { z } from "zod";
 
 /* -------------------------------------------------------------------------- */
@@ -142,6 +143,7 @@ export const jobSchema = z
       .min(10, "Qualifications must be at least 10 characters long.")
       .max(10_000, "Qualifications must be at most 10000 characters long."),
     category: jobCategorySchema,
+    requiredEducationLevel: z.enum(EDUCATION_LEVELS, { error: "Select the required education level." }),
     opensAt: formDate("Opening date"),
     closesAt: formDate("Closing date"),
   })

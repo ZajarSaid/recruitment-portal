@@ -86,6 +86,7 @@ export async function createJobAction(
         description: data.description,
         qualifications: data.qualifications,
         category: data.category,
+        requiredEducationLevel: data.requiredEducationLevel,
         opensAt: data.opensAt,
         closesAt: data.closesAt,
         status: requestedStatus,
@@ -136,6 +137,7 @@ export async function updateJobAction(
         description: data.description,
         qualifications: data.qualifications,
         category: data.category,
+        requiredEducationLevel: data.requiredEducationLevel,
         opensAt: data.opensAt,
         closesAt: data.closesAt,
       },
@@ -169,6 +171,10 @@ export async function setJobStatusAction(
   if (!existing) return { message: "Job vacancy not found." };
   if (!canManageJob(auth.user, existing)) {
     return { message: "You are not authorized to change this job vacancy." };
+  }
+
+  if (nextStatus === "PUBLISHED" && !existing.requiredEducationLevel) {
+    return { message: "Edit the vacancy and select an education level before publishing." };
   }
 
   const allowed = ALLOWED_TRANSITIONS[existing.status];

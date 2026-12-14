@@ -92,6 +92,7 @@ export async function createTestJob(options: TestJobOptions) {
         options.qualifications ??
         "Degree in a relevant field and at least two years of experience.",
       category: options.category ?? "GENERAL",
+      requiredEducationLevel: "BACHELOR",
       status: options.status ?? "PUBLISHED",
       opensAt: options.opensAt ?? new Date(now - DAY),
       closesAt: options.closesAt ?? new Date(now + DAY),

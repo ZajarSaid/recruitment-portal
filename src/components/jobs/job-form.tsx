@@ -7,6 +7,7 @@ import Link from "next/link";
 import { SubmitButton } from "@/components/submit-button";
 import { Field, Select, TextArea, TextInput } from "@/components/ui";
 import {
+  EDUCATION_LEVELS, EDUCATION_LEVEL_LABELS, type EducationLevelValue,
   JOB_CATEGORIES,
   JOB_CATEGORY_LABELS,
   type JobCategoryValue,
@@ -21,6 +22,7 @@ export type JobFormValues = {
   description: string;
   qualifications: string;
   category: JobCategoryValue;
+  requiredEducationLevel: EducationLevelValue | null;
   opensAt: string;
   closesAt: string;
 };
@@ -105,8 +107,9 @@ export function JobForm({ job }: { job?: JobFormValues }) {
         <Select
           id="category"
           name="category"
-          defaultValue={job?.category ?? "GENERAL"}
+          defaultValue={job?.category ?? ""} required
         >
+          <option value="">Select a category</option>
           {JOB_CATEGORIES.map((category) => (
             <option key={category} value={category}>
               {JOB_CATEGORY_LABELS[category]}
@@ -114,6 +117,19 @@ export function JobForm({ job }: { job?: JobFormValues }) {
           ))}
         </Select>
       </Field>
+
+      <Field label="Required education level" htmlFor="requiredEducationLevel" error={state?.errors?.requiredEducationLevel}>
+        <Select id="requiredEducationLevel" name="requiredEducationLevel" required
+          defaultValue={job?.requiredEducationLevel ?? ""}>
+          <option value="">Select an education level</option>
+          {EDUCATION_LEVELS.map(level => (
+            <option key={level} value={level}>{EDUCATION_LEVEL_LABELS[level]}</option>
+          ))}
+        </Select>
+      </Field>
+      <p className="text-sm text-zinc-600 dark:text-zinc-300">
+        Only candidates whose professional category and highest education level match both selections exactly can apply.
+      </p>
 
       <Field
         label="Job description"

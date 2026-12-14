@@ -309,8 +309,10 @@ export async function CandidatePortfolio({
               <Card className="bg-white">
                 <SectionHeading action={<PortfolioEditor kind="education" title="Add education" label="Add Education" fields={educationFields()} />}>Education</SectionHeading>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className={muted}>{educationLevel ? `Highest education level: ${educationLevel}` : "Highest education level not selected."}</p>
-                  <PortfolioEditor kind="academic-level" title="Edit education level" label="Edit level" fields={[
+                  <p className={muted}>{educationLevel ? `Highest education level: ${educationLevel}` : "Highest education level not selected."} · {JOB_CATEGORY_LABELS[category]}</p>
+                  <PortfolioEditor kind="academic-level" title="Edit education and category" label="Edit level and category" fields={[
+                    { name: "category", label: "Professional category", value: category,
+                      options: Object.entries(JOB_CATEGORY_LABELS).map(([value, label]) => ({ value, label })) },
                     { name: "educationLevel", label: "Highest education level", value: profile?.educationLevel,
                       options: Object.entries(EDUCATION_LEVEL_LABELS).map(([value, label]) => ({ value, label })) },
                   ]} />

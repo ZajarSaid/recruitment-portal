@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { eligibilityIssue } from "@/lib/eligibility";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/dal";
 import { isAcceptingApplications } from "@/lib/jobs";
@@ -72,7 +73,7 @@ export async function uploadStagedDocumentAction(
 
   const job = await prisma.job.findUnique({
     where: { id: jobId },
-    select: { id: true, status: true, opensAt: true, closesAt: true },
+    select: { id: true, status: true, category: true, requiredEducationLevel: true, opensAt: true, closesAt: true },
   });
   if (!job) {
     return { documentKey, message: "Job vacancy not found." };
@@ -83,6 +84,13 @@ export async function uploadStagedDocumentAction(
       message: "This vacancy is no longer accepting documents.",
     };
   }
+
+  const profile = await prisma.candidateProfile.findUnique({
+    where: { userId: user.id },
+    select: { category: true, educationLevel: true },
+  });
+  const issue = eligibilityIssue(job, profile);
+  if (issue) return { documentKey, message: issue };
 
   const validation = await validateUpload(file);
   if (!validation.ok) {

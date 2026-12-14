@@ -1,10 +1,12 @@
+import type { VacancyCriteria } from "@/lib/eligibility";
+import { EDUCATION_LEVEL_LABELS, JOB_CATEGORY_LABELS } from "@/lib/profile-documents";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui";
 import { formatDate, SALARY_LABEL } from "@/lib/format";
 import { getJobAvailability } from "@/lib/jobs";
 
-type JobCardJob = {
+type JobCardJob = VacancyCriteria & {
   id: string;
   title: string;
   department: string;
@@ -22,7 +24,8 @@ const availabilityBadge: Record<string, { tone: string; label: string }> = {
 
 export function JobCard({ job }: { job: JobCardJob }) {
   const availability = getJobAvailability(job);
-  const badge = availabilityBadge[availability];
+  const badge = availability === "OPEN" && !job.requiredEducationLevel
+    ? { tone: "amber" as const, label: "Paused" } : availabilityBadge[availability];
 
   return (
     <Link
@@ -34,6 +37,9 @@ export function JobCard({ job }: { job: JobCardJob }) {
           <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
             {job.title}
           </h3>
+          <p className="mt-1 text-sm font-medium">
+            {JOB_CATEGORY_LABELS[job.category]} · {job.requiredEducationLevel ? EDUCATION_LEVEL_LABELS[job.requiredEducationLevel] : "Education level pending"}
+          </p>
           <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
             {job.department} · {job.location}
           </p>

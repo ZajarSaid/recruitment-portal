@@ -83,6 +83,7 @@ describe("jobSchema", () => {
       description: "Design and build reliable recruitment systems for the portal.",
     qualifications: "Degree in Computer Science with five years experience.",
     category: "IT",
+    requiredEducationLevel: "BACHELOR",
     opensAt: "2026-01-01",
     closesAt: "2026-02-01",
       ...overrides,

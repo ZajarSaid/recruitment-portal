@@ -142,7 +142,7 @@ export function UserManagementRow({
                 disabled={isSelf || pending}
                 className={
                   user.isActive
-                    ? "bg-red-700 hover:bg-red-600 dark:bg-red-600 dark:text-white dark:hover:bg-red-500"
+                    ? "bg-amber-400! text-zinc-950! hover:bg-amber-300!"
                     : "bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-600 dark:text-white dark:hover:bg-emerald-500"
                 }
               >
@@ -164,7 +164,7 @@ export function UserManagementRow({
               <SubmitButton
                 pendingLabel="Deleting…"
                 disabled={pending}
-                className="bg-red-700 hover:bg-red-600 dark:bg-red-600 dark:text-white dark:hover:bg-red-500"
+                className="bg-red-700! text-white! hover:bg-red-800!"
               >
                 Delete account
               </SubmitButton>

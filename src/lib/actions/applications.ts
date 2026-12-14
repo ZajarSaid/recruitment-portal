@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { evaluateResume } from "@/lib/evaluation";
 import { ActionState, toFieldErrors } from "@/lib/definitions";
+import { eligibilityIssue } from "@/lib/eligibility";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/dal";
 import { getJobAvailability, isAcceptingApplications } from "@/lib/jobs";
@@ -79,10 +80,13 @@ export async function applyToJobAction(
   }
 
   // Check the same score shown on the candidate's profile before submission.
-  const { applicationRequirement } = await getProfileReadiness(user);
+  const { applicationRequirement, profile } = await getProfileReadiness(user);
   if (applicationRequirement) {
     return { message: applicationRequirement };
   }
+
+  const issue = eligibilityIssue(job, profile);
+  if (issue) return { message: issue };
 
   // Validate that the signed application letter has been staged before
   // creating the application, so a partially uploaded submission can never

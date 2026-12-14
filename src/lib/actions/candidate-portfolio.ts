@@ -30,7 +30,7 @@ const contact = profileSchema.pick({
 
 const portfolioInput = z.discriminatedUnion("kind", [
   contact,
-  profileSchema.pick({ educationLevel: true }).extend({ kind: z.literal("academic-level") }),
+  profileSchema.pick({ educationLevel: true, category: true }).extend({ kind: z.literal("academic-level") }),
   profileSchema.pick({ experienceSummary: true }).extend({ kind: z.literal("summary") }),
   z.object({
     kind: z.literal("education"),
@@ -105,9 +105,9 @@ export async function saveCandidatePortfolio(
           return true;
         }
         case "academic-level": {
-          const { educationLevel } = data;
+          const { educationLevel, category } = data;
           await tx.candidateProfile.upsert({
-            where: { userId: user.id }, create: { userId: user.id, educationLevel }, update: { educationLevel },
+            where: { userId: user.id }, create: { userId: user.id, educationLevel, category }, update: { educationLevel, category },
           });
           return true;
         }

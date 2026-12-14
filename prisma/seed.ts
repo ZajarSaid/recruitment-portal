@@ -27,6 +27,7 @@ type SeedJob = {
   location: string;
   description: string;
   qualifications: string;
+  requiredEducationLevel: "BACHELOR" | "DIPLOMA";
   category: "GENERAL" | "MEDICINE" | "IT" | "BUSINESS";
   status: "DRAFT" | "PUBLISHED" | "CLOSED";
   opensAt: Date;
@@ -43,6 +44,7 @@ const seedJobs: SeedJob[] = [
     qualifications:
       "Bachelor's degree in Computer Science or related field, 5+ years of professional software engineering experience, strong TypeScript and PostgreSQL skills.",
     category: "IT",
+    requiredEducationLevel: "BACHELOR",
     status: "PUBLISHED",
     opensAt: new Date(now - 2 * DAY),
     closesAt: new Date(now + 20 * DAY),
@@ -56,6 +58,7 @@ const seedJobs: SeedJob[] = [
     qualifications:
       "Bachelor's degree in Human Resources Management, 3+ years of HR experience, familiarity with Tanzanian labour law.",
     category: "BUSINESS",
+    requiredEducationLevel: "BACHELOR",
     status: "PUBLISHED",
     opensAt: new Date(now - 1 * DAY),
     closesAt: new Date(now + 14 * DAY),
@@ -69,6 +72,7 @@ const seedJobs: SeedJob[] = [
     qualifications:
       "Bachelor's degree in Accounting or Finance, CPA (T) qualification is an added advantage, 2+ years of experience.",
     category: "BUSINESS",
+    requiredEducationLevel: "BACHELOR",
     status: "PUBLISHED",
     opensAt: new Date(now + 5 * DAY),
     closesAt: new Date(now + 35 * DAY),
@@ -82,6 +86,7 @@ const seedJobs: SeedJob[] = [
     qualifications:
       "Diploma in Records Management or related field, 1+ year of experience with document management systems.",
     category: "GENERAL",
+    requiredEducationLevel: "DIPLOMA",
     status: "DRAFT",
     opensAt: new Date(now),
     closesAt: new Date(now + 30 * DAY),

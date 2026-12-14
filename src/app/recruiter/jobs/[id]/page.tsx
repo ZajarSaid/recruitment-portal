@@ -13,6 +13,7 @@ import {
   SALARY_LABEL,
 } from "@/lib/format";
 import {
+  EDUCATION_LEVEL_LABELS,
   JOB_CATEGORY_LABELS,
   type JobCategoryValue,
 } from "@/lib/profile-documents";
@@ -58,7 +59,7 @@ export default async function ManageJobDetailPage({
             {job.title}
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-            {job.department} · {job.location}
+            {job.requiredEducationLevel ? EDUCATION_LEVEL_LABELS[job.requiredEducationLevel] : "Education level pending"} · {job.department} · {job.location}
           </p>
         </div>
         <Badge tone={statusTone[job.status] ?? "neutral"}>

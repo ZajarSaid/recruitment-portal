@@ -45,6 +45,7 @@ export default async function EditJobPage({
             description: job.description,
             qualifications: job.qualifications,
             category: job.category,
+            requiredEducationLevel: job.requiredEducationLevel,
             opensAt: toDateInputValue(job.opensAt),
             closesAt: toDateInputValue(job.closesAt),
           }}
