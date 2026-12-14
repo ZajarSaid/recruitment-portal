@@ -12,10 +12,25 @@ it("combines submitted and under-review applications as pending", () => {
   ])).toEqual({ total: 7, pending: 5, shortlisted: 1, rejected: 1 });
 });
 
-it("allows a complete profile without the optional professional sections", () => {
-  expect(candidatePortfolioCompletion({ hasLocation: true, hasEducation: true, hasRequiredDocuments: true }).percentage).toBe(100);
-  const partial = candidatePortfolioCompletion({ hasLocation: false, hasEducation: true, hasRequiredDocuments: true });
-  expect(partial.percentage).toBe(67);
-  expect(partial.checklist[0]).toMatchObject({ complete: false, suggestion: expect.stringContaining("location") });
-  expect(candidatePortfolioCompletion({ hasLocation: true, hasEducation: true, hasRequiredDocuments: null }).percentage).toBe(100);
+const filled = {
+  hasLocation: true, hasEducation: true, hasRequiredDocuments: true,
+  summary: "Experienced in hospital ICT support.", languages: "Swahili", hasComputerLiteracy: true,
+};
+
+it.each([true, null])("caps completed profiles at 99 with document status %s", (hasRequiredDocuments) => {
+  expect(candidatePortfolioCompletion({ ...filled, hasRequiredDocuments }).percentage).toBe(99);
+});
+
+it.each([null, "", "   "])("does not reward a missing summary (%s)", (summary) => {
+  const partial = candidatePortfolioCompletion({ ...filled, summary });
+  expect(partial.percentage).toBe(83);
+  expect(partial.checklist).toContainEqual(expect.objectContaining({ label: "Professional summary", complete: false }));
+  expect(candidatePortfolioCompletion({ ...filled, summary, hasRequiredDocuments: null }).percentage).toBe(79);
+});
+
+it("gives no points for an empty profile", () => {
+  expect(candidatePortfolioCompletion({
+    hasLocation: false, hasEducation: false, hasRequiredDocuments: false,
+    summary: null, languages: " ", hasComputerLiteracy: false,
+  }).percentage).toBe(0);
 });

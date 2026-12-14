@@ -152,8 +152,11 @@ export async function CandidatePortfolio({
   const missing = missingRequiredProfileDocuments(profile);
   const counts = summarizeCandidateApplications(applicationGroups);
   const completion = candidatePortfolioCompletion({
-    hasLocation: Boolean(profile?.location || profile?.physicalAddress),
-    hasEducation: Boolean(profile?.educationLevel || education.length),
+    summary: profile?.experienceSummary,
+    languages: profile?.languages,
+    hasComputerLiteracy: Boolean(profile?.computerLiteracy),
+    hasLocation: Boolean(profile?.location?.trim() || profile?.physicalAddress?.trim()),
+    hasEducation: Boolean((profile?.educationLevel && profile.educationLevel !== "NONE") || education.length),
     hasRequiredDocuments: categorySpecs.some(({ required }) => required) ? missing.length === 0 : null,
   });
 
@@ -212,7 +215,7 @@ export async function CandidatePortfolio({
               <progress value={completion.percentage} max={100} aria-label="Profile completion"
                 className="block h-2.5 w-full appearance-none overflow-hidden rounded-full bg-indigo-100 [&::-webkit-progress-bar]:bg-indigo-100 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-indigo-600 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-indigo-600 dark:[&::-webkit-progress-bar]:bg-zinc-800 dark:[&::-webkit-progress-value]:bg-indigo-400 dark:[&::-moz-progress-bar]:bg-indigo-400" />
             </div>
-            <p className={`mt-2 ${muted}`}>{completion.percentage === 100 ? "Your core profile is complete." : "Complete these sections to finish your profile."}</p>
+            <p className={`mt-2 ${muted}`}>{completion.checklist.every((item) => item.complete) ? "All items complete. The current maximum is 99%." : "Complete the remaining items to raise your score."}</p>
             <ul className="mt-3 space-y-2">
               {completion.checklist.map(({ label, complete, suggestion }) => (
                 <li key={label} className="flex items-start gap-2 text-sm">

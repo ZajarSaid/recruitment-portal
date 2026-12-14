@@ -14,8 +14,11 @@ export function summarizeCandidateApplications(
 }
 
 export function candidatePortfolioCompletion({
-  hasLocation, hasEducation, hasRequiredDocuments,
+  hasLocation, hasEducation, hasRequiredDocuments, summary, languages, hasComputerLiteracy,
 }: {
+  summary: string | null | undefined;
+  languages: string | null | undefined;
+  hasComputerLiteracy: boolean;
   hasLocation: boolean;
   hasEducation: boolean;
   hasRequiredDocuments: boolean | null;
@@ -23,6 +26,9 @@ export function candidatePortfolioCompletion({
   const checklist = [
     { label: "Personal information", complete: hasLocation, suggestion: "Add your location in Personal information." },
     { label: "Educational background", complete: hasEducation, suggestion: "Add an education record or select your highest education level." },
+    { label: "Professional summary", complete: Boolean(summary?.trim()), suggestion: "Describe your background and career interests in Professional summary." },
+    { label: "Languages", complete: Boolean(languages?.trim()), suggestion: "List your languages in Personal information." },
+    { label: "Computer literacy", complete: hasComputerLiteracy, suggestion: "Select your computer literacy level in Personal information." },
   ];
   if (hasRequiredDocuments !== null) {
     checklist.push({ label: "Required profile documents", complete: hasRequiredDocuments, suggestion: "Upload the missing files listed in Documents." });
@@ -30,6 +36,6 @@ export function candidatePortfolioCompletion({
 
   return {
     checklist,
-    percentage: Math.round(100 * checklist.filter(({ complete }) => complete).length / checklist.length),
+    percentage: Math.round(99 * checklist.filter(({ complete }) => complete).length / checklist.length),
   };
 }
