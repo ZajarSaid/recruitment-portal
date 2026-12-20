@@ -40,7 +40,7 @@ describe("LoginForm", () => {
     expect(screen.getByLabelText("Password")).toBeDefined();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Forgot password?" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Resend activation email" }).getAttribute("href")).toBe("/check-email#resend");
+    expect(screen.queryByRole("link", { name: "Resend activation email" })).toBeNull();
   });
 
   it("forwards the next path as a hidden field so the return journey works", () => {
